@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>P-Flow Live Dashboard</title>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDEhsHjKUtnjIbKzdUNUV4E3x9jQv9NZ7Q",
+      authDomain: "p-flow-ec523.firebaseapp.com",
+      databaseURL: "https://p-flow-ec523-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "p-flow-ec523",
+      storageBucket: "p-flow-ec523.firebasestorage.app",
+      messagingSenderId: "174313225857",
+      appId: "1:174313225857:web:b23035f94d1bafb0799780",
+      measurementId: "G-8HW0F41GP1"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    function setText(id, value) {
+      document.getElementById(id).textContent = value;
+    }
+
+    function setBadge(id, active) {
+      const el = document.getElementById(id);
+      el.textContent = active ? "ON" : "OFF";
+      el.className = active ? "badge on" : "badge off";
+    }
+
+    function setWaste(id, active) {
+      const el = document.getElementById(id);
+      el.textContent = active ? "WASTE DETECTED" : "NORMAL";
+      el.className = active ? "waste bad" : "waste good";
+    }
+
+    onValue(ref(db, "meeting"), (snapshot) => {
+      const d = snapshot.val() || {};
+      setText("meeting-temp", d.temperature_c ?? 0);
+      setText("meeting-power", d.total_power_w ?? 0);
+      setText("meeting-energy", d.energy_wh ?? 0);
+      setText("meeting-current", d.current_a ?? 0);
+      setText("meeting-occupied", d.occupied ? "YES" : "NO");
+      setBadge("meeting-light", d.light_on);
+      setBadge("meeting-fan", d.fan_on);
+      setWaste("meeting-waste", d.waste_flag);
+    });
+
+    onValue(ref(db, "bathroom"), (snapshot) => {
+      const d = snapshot.val() || {};
+      setText("bathroom-power", d.total_power_w ?? 0);
+      setText("bathroom-energy", d.energy_wh ?? 0);
+      setText("bathroom-water-used", d.total_water_l ?? 0);
+      setText("bathroom-water-waste", d.total_wasted_water_l ?? 0);
+      setText("bathroom-flow", d.flow_rate_l_min ?? 0);
+      setBadge("bathroom-light", d.light_on);
+      setBadge("bathroom-pump", d.pump_on);
+      setWaste("bathroom-waste", d.waste_flag);
+    });
+
+    onValue(ref(db, "totals"), (snapshot) => {
+      const d = snapshot.val() || {};
+      setText("total-power", d.building_power_w ?? 0);
+      setText("total-energy", d.building_energy_wh ?? 0);
+      setText("total-water", d.building_water_l ?? 0);
+    });
+  </script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 0;
+      background: #f4f7fb;
+      color: #1d2a35;
+    }
+
+    .header {
+      background: #2f6f8f;
+      color: white;
+      padding: 18px;
+      text-align: center;
+      font-size: 24px;
+      font-weight: bold;
+    }
+
+    .container {
+      padding: 16px;
+      display: grid;
+      gap: 16px;
+    }
+
+    .card {
+      background: white;
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.08);
+    }
+
+    .card h2 {
+      margin-top: 0;
+      font-size: 22px;
+      color: #2f6f8f;
+    }
+
+    .row {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-bottom: 1px solid #eef2f6;
+      gap: 10px;
+    }
+
+    .row:last-child {
+      border-bottom: none;
+    }
+
+    .label {
+      font-weight: 600;
+    }
+
+    .value {
+      text-align: right;
+    }
+
+    .badge {
+      padding: 5px 10px;
+      border-radius: 999px;
+      color: white;
+      font-size: 12px;
+      font-weight: bold;
+      display: inline-block;
+    }
+
+    .on {
+      background: #18a558;
+    }
+
+    .off {
+      background: #8c98a4;
+    }
+
+    .waste {
+      padding: 8px 12px;
+      border-radius: 10px;
+      color: white;
+      font-weight: bold;
+      text-align: center;
+      margin-top: 12px;
+    }
+
+    .bad {
+      background: #d64545;
+    }
+
+    .good {
+      background: #18a558;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">P-Flow Live Dashboard</div>
+
+  <div class="container">
+    <div class="card">
+      <h2>Meeting Room</h2>
+      <div class="row"><div class="label">Occupied</div><div class="value" id="meeting-occupied">-</div></div>
+      <div class="row"><div class="label">Temperature (°C)</div><div class="value" id="meeting-temp">-</div></div>
+      <div class="row"><div class="label">Current (A)</div><div class="value" id="meeting-current">-</div></div>
+      <div class="row"><div class="label">Power (W)</div><div class="value" id="meeting-power">-</div></div>
+      <div class="row"><div class="label">Energy (Wh)</div><div class="value" id="meeting-energy">-</div></div>
+      <div class="row"><div class="label">Light</div><div class="value"><span id="meeting-light" class="badge off">OFF</span></div></div>
+      <div class="row"><div class="label">Fan</div><div class="value"><span id="meeting-fan" class="badge off">OFF</span></div></div>
+      <div id="meeting-waste" class="waste good">NORMAL</div>
+    </div>
+
+    <div class="card">
+      <h2>Bathroom</h2>
+      <div class="row"><div class="label">Power (W)</div><div class="value" id="bathroom-power">-</div></div>
+      <div class="row"><div class="label">Energy (Wh)</div><div class="value" id="bathroom-energy">-</div></div>
+      <div class="row"><div class="label">Flow Rate (L/min)</div><div class="value" id="bathroom-flow">-</div></div>
+      <div class="row"><div class="label">Total Water Used (L)</div><div class="value" id="bathroom-water-used">-</div></div>
+      <div class="row"><div class="label">Total Wasted Water (L)</div><div class="value" id="bathroom-water-waste">-</div></div>
+      <div class="row"><div class="label">Light</div><div class="value"><span id="bathroom-light" class="badge off">OFF</span></div></div>
+      <div class="row"><div class="label">Pump</div><div class="value"><span id="bathroom-pump" class="badge off">OFF</span></div></div>
+      <div id="bathroom-waste" class="waste good">NORMAL</div>
+    </div>
+
+    <div class="card">
+      <h2>Building Totals</h2>
+      <div class="row"><div class="label">Total Power (W)</div><div class="value" id="total-power">-</div></div>
+      <div class="row"><div class="label">Total Energy (Wh)</div><div class="value" id="total-energy">-</div></div>
+      <div class="row"><div class="label">Total Water (L)</div><div class="value" id="total-water">-</div></div>
+    </div>
+  </div>
+</body>
+</html>
