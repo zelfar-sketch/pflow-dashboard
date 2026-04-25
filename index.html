@@ -27,115 +27,157 @@
     let bathroomData = {};
     let totalsData = {};
 
-    function setText(id, value, decimals = null) {
-      const el = document.getElementById(id);
-      if (!el) return;
+    function format(value, decimals = 2) {
+      if (value === undefined || value === null || isNaN(value)) return "0";
+      return Number(value).toFixed(decimals);
+    }
 
-      if (typeof value === "number" && decimals !== null) {
-        el.textContent = value.toFixed(decimals);
-      } else {
-        el.textContent = value ?? "-";
-      }
+    function setText(id, value) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = value;
     }
 
     function setBadge(id, active) {
       const el = document.getElementById(id);
       if (!el) return;
-
       el.textContent = active ? "ON" : "OFF";
       el.className = active ? "badge on" : "badge off";
     }
 
-    function setRoomStatus(id, wasteFlag, activeText = "NORMAL") {
+    function setStateBadge(id, active, trueText, falseText) {
       const el = document.getElementById(id);
       if (!el) return;
-
-      if (wasteFlag) {
-        el.textContent = "WASTE DETECTED";
-        el.className = "status danger";
-      } else {
-        el.textContent = activeText;
-        el.className = "status normal";
-      }
+      el.textContent = active ? trueText : falseText;
+      el.className = active ? "state active" : "state inactive";
     }
 
-    function updateMainAlert() {
-      const alertBox = document.getElementById("main-alert");
-      const alertText = document.getElementById("main-alert-text");
+    function setWasteCard(id, active, normalText, wasteText) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = active ? wasteText : normalText;
+      el.className = active ? "status danger" : "status normal";
+    }
 
-      const meetingWaste = meetingData.waste_flag;
-      const bathroomWaste = bathroomData.waste_flag;
+    function updateSmartAlerts() {
+      const meetingWaste = !!meetingData.waste_flag;
+      const bathroomWaste = !!bathroomData.waste_flag;
+
+      const totalPower = Number(totalsData.building_power_w || 0);
+      const waterWaste = Number(bathroomData.total_wasted_water_l || 0);
+
+      const mainAlert = document.getElementById("main-alert");
+      const mainTitle = document.getElementById("main-alert-title");
+      const mainMessage = document.getElementById("main-alert-message");
 
       if (meetingWaste && bathroomWaste) {
-        alertBox.className = "alert danger-alert";
-        alertText.textContent = "Critical Alert: Energy and water waste detected.";
+        mainAlert.className = "main-alert critical";
+        mainTitle.textContent = "Critical Waste Detected";
+        mainMessage.textContent = "Both energy and water waste are currently detected. Immediate action is recommended.";
       } else if (meetingWaste) {
-        alertBox.className = "alert danger-alert";
-        alertText.textContent = "Energy waste detected in the meeting room.";
+        mainAlert.className = "main-alert critical";
+        mainTitle.textContent = "Energy Waste Alert";
+        mainMessage.textContent = "Electrical devices are active while the meeting room is not occupied.";
       } else if (bathroomWaste) {
-        alertBox.className = "alert danger-alert";
-        alertText.textContent = "Water waste detected in the bathroom.";
-      } else if ((totalsData.building_power_w ?? 0) > 20) {
-        alertBox.className = "alert warning-alert";
-        alertText.textContent = "High power usage detected. Monitor active devices.";
+        mainAlert.className = "main-alert critical";
+        mainTitle.textContent = "Water Waste Alert";
+        mainMessage.textContent = "Water flow is detected outside the allowed bathroom usage window.";
+      } else if (totalPower > 20) {
+        mainAlert.className = "main-alert warning";
+        mainTitle.textContent = "High Power Usage";
+        mainMessage.textContent = "The system is operating normally, but total power usage is relatively high.";
+      } else if (waterWaste > 0) {
+        mainAlert.className = "main-alert warning";
+        mainTitle.textContent = "Previous Waste Recorded";
+        mainMessage.textContent = "No active waste is detected, but wasted water has been recorded during this session.";
       } else {
-        alertBox.className = "alert normal-alert";
-        alertText.textContent = "System operating normally. No waste detected.";
+        mainAlert.className = "main-alert healthy";
+        mainTitle.textContent = "System Normal";
+        mainMessage.textContent = "No active resource waste is detected. Monitoring is running normally.";
       }
+
+      const efficiency = calculateEfficiency(meetingWaste, bathroomWaste, totalPower, waterWaste);
+      setText("efficiency-score", efficiency + "%");
+
+      const efficiencyBox = document.getElementById("efficiency-box");
+      if (efficiency >= 85) efficiencyBox.className = "summary-box efficiency-good";
+      else if (efficiency >= 65) efficiencyBox.className = "summary-box efficiency-mid";
+      else efficiencyBox.className = "summary-box efficiency-bad";
     }
 
-    function updateLastUpdated() {
+    function calculateEfficiency(meetingWaste, bathroomWaste, totalPower, waterWaste) {
+      let score = 100;
+      if (meetingWaste) score -= 25;
+      if (bathroomWaste) score -= 30;
+      if (totalPower > 20) score -= 10;
+      if (waterWaste > 0) score -= Math.min(20, waterWaste * 2);
+      return Math.max(0, Math.round(score));
+    }
+
+    function updateTime() {
       const now = new Date();
-      document.getElementById("last-updated").textContent =
-        "Last updated: " + now.toLocaleTimeString();
+      setText("last-updated", "Last updated: " + now.toLocaleTimeString());
     }
 
     onValue(ref(db, "meeting"), (snapshot) => {
-      const d = snapshot.val() || {};
-      meetingData = d;
+      meetingData = snapshot.val() || {};
 
-      setText("meeting-occupied", d.occupied ? "YES" : "NO");
-      setText("meeting-temp", d.temperature_c ?? 0, 1);
-      setText("meeting-current", d.current_a ?? 0, 3);
-      setText("meeting-power", d.total_power_w ?? 0, 2);
-      setText("meeting-energy", d.energy_wh ?? 0, 4);
+      setText("meeting-occupied", meetingData.occupied ? "YES" : "NO");
+      setText("meeting-temp", format(meetingData.temperature_c, 1));
+      setText("meeting-current", format(meetingData.current_a, 3));
+      setText("meeting-power", format(meetingData.total_power_w, 2));
+      setText("meeting-energy", format(meetingData.energy_wh, 4));
+      setText("meeting-wasted-power", format(meetingData.wasted_power_w, 2));
 
-      setBadge("meeting-light", d.light_on);
-      setBadge("meeting-fan", d.fan_on);
+      setBadge("meeting-light", meetingData.light_on);
+      setBadge("meeting-fan", meetingData.fan_on);
 
-      setRoomStatus("meeting-waste", d.waste_flag);
-      updateMainAlert();
-      updateLastUpdated();
+      setStateBadge("meeting-occupancy-state", meetingData.occupied, "Occupied", "Empty");
+      setWasteCard(
+        "meeting-waste-card",
+        meetingData.waste_flag,
+        "No energy waste detected",
+        "Energy waste detected"
+      );
+
+      updateSmartAlerts();
+      updateTime();
     });
 
     onValue(ref(db, "bathroom"), (snapshot) => {
-      const d = snapshot.val() || {};
-      bathroomData = d;
+      bathroomData = snapshot.val() || {};
 
-      setText("bathroom-power", d.total_power_w ?? 0, 2);
-      setText("bathroom-energy", d.energy_wh ?? 0, 4);
-      setText("bathroom-flow", d.flow_rate_l_min ?? 0, 3);
-      setText("bathroom-water-used", d.total_water_l ?? 0, 4);
-      setText("bathroom-water-waste", d.total_wasted_water_l ?? 0, 4);
+      setText("bathroom-power", format(bathroomData.total_power_w, 2));
+      setText("bathroom-energy", format(bathroomData.energy_wh, 4));
+      setText("bathroom-current", format(bathroomData.current_a, 3));
+      setText("bathroom-flow", format(bathroomData.flow_rate_l_min, 3));
+      setText("bathroom-water-used", format(bathroomData.total_water_l, 4));
+      setText("bathroom-water-waste", format(bathroomData.total_wasted_water_l, 4));
+      setText("bathroom-instant-waste", format(bathroomData.wasted_water_l, 4));
 
-      setBadge("bathroom-light", d.light_on);
-      setBadge("bathroom-pump", d.pump_on);
+      setBadge("bathroom-light", bathroomData.light_on);
+      setBadge("bathroom-pump", bathroomData.pump_on);
 
-      setRoomStatus("bathroom-waste", d.waste_flag);
-      updateMainAlert();
-      updateLastUpdated();
+      setStateBadge("bathroom-water-state", bathroomData.water_flow, "Flowing", "No Flow");
+      setWasteCard(
+        "bathroom-waste-card",
+        bathroomData.waste_flag,
+        "No water waste detected",
+        "Water waste detected"
+      );
+
+      updateSmartAlerts();
+      updateTime();
     });
 
     onValue(ref(db, "totals"), (snapshot) => {
-      const d = snapshot.val() || {};
-      totalsData = d;
+      totalsData = snapshot.val() || {};
 
-      setText("total-power", d.building_power_w ?? 0, 2);
-      setText("total-energy", d.building_energy_wh ?? 0, 4);
-      setText("total-water", d.building_water_l ?? 0, 4);
+      setText("total-power", format(totalsData.building_power_w, 2));
+      setText("total-energy", format(totalsData.building_energy_wh, 4));
+      setText("total-water", format(totalsData.building_water_l, 4));
 
-      updateMainAlert();
-      updateLastUpdated();
+      updateSmartAlerts();
+      updateTime();
     });
   </script>
 
@@ -147,26 +189,55 @@
     body {
       margin: 0;
       font-family: Arial, sans-serif;
-      background: #eef3f7;
-      color: #1d2a35;
+      background: #eef4f8;
+      color: #14212b;
     }
 
-    .header {
-      background: linear-gradient(135deg, #23637f, #2f8aad);
+    .app {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding-bottom: 24px;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, #155d77, #2fa0c7);
       color: white;
-      padding: 22px 18px;
-      text-align: center;
+      padding: 26px 18px 22px;
+      border-bottom-left-radius: 26px;
+      border-bottom-right-radius: 26px;
+      box-shadow: 0 6px 20px rgba(21, 93, 119, 0.25);
     }
 
-    .header h1 {
+    .hero h1 {
       margin: 0;
-      font-size: 26px;
+      font-size: 28px;
+      letter-spacing: 0.2px;
     }
 
-    .header p {
-      margin: 6px 0 0;
+    .hero p {
+      margin: 8px 0 0;
+      opacity: 0.92;
+      font-size: 14px;
+    }
+
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 14px;
+      background: rgba(255,255,255,0.16);
+      padding: 8px 12px;
+      border-radius: 999px;
       font-size: 13px;
-      opacity: 0.9;
+      font-weight: bold;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      background: #27e287;
+      border-radius: 50%;
+      box-shadow: 0 0 10px #27e287;
     }
 
     .container {
@@ -175,75 +246,134 @@
       gap: 16px;
     }
 
-    .alert {
-      border-radius: 16px;
-      padding: 16px;
+    .main-alert {
+      border-radius: 20px;
+      padding: 18px;
       color: white;
-      font-weight: bold;
-      box-shadow: 0 4px 14px rgba(0,0,0,0.12);
+      box-shadow: 0 6px 18px rgba(0,0,0,0.12);
     }
 
-    .normal-alert {
-      background: #18a558;
+    .main-alert h2 {
+      margin: 0 0 6px;
+      font-size: 20px;
     }
 
-    .warning-alert {
-      background: #e0a100;
+    .main-alert p {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.4;
     }
 
-    .danger-alert {
-      background: #d64545;
+    .healthy {
+      background: linear-gradient(135deg, #169b59, #28c76f);
     }
 
-    .grid {
-      display: grid;
-      gap: 16px;
+    .warning {
+      background: linear-gradient(135deg, #d78b00, #f4b740);
+    }
+
+    .critical {
+      background: linear-gradient(135deg, #c92f3d, #ef5b65);
     }
 
     .card {
       background: white;
-      border-radius: 18px;
+      border-radius: 20px;
       padding: 18px;
-      box-shadow: 0 4px 14px rgba(0,0,0,0.08);
+      box-shadow: 0 5px 16px rgba(0,0,0,0.08);
+      border: 1px solid rgba(255,255,255,0.6);
     }
 
     .card h2 {
       margin: 0 0 14px;
+      color: #155d77;
       font-size: 21px;
-      color: #23637f;
     }
 
-    .summary-grid {
+    .overview-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       gap: 12px;
     }
 
     .summary-box {
-      background: #f3f8fb;
-      border-radius: 14px;
-      padding: 14px;
+      background: #f5f9fc;
+      border-radius: 16px;
+      padding: 14px 10px;
       text-align: center;
+      border: 1px solid #e6eef4;
     }
 
-    .summary-box .number {
-      font-size: 20px;
-      font-weight: bold;
-      color: #23637f;
-      margin-top: 6px;
-    }
-
-    .summary-box .unit {
+    .summary-label {
       font-size: 12px;
       color: #60717c;
+      font-weight: bold;
+    }
+
+    .summary-number {
+      margin-top: 7px;
+      font-size: 21px;
+      color: #155d77;
+      font-weight: bold;
+    }
+
+    .summary-unit {
+      font-size: 11px;
+      color: #73838d;
+      margin-top: 2px;
+    }
+
+    .efficiency-good {
+      background: #e9fbf1;
+      border-color: #b9efcf;
+    }
+
+    .efficiency-mid {
+      background: #fff6df;
+      border-color: #f4d88c;
+    }
+
+    .efficiency-bad {
+      background: #ffe8ea;
+      border-color: #f1a6ad;
+    }
+
+    .room-grid {
+      display: grid;
+      gap: 16px;
+    }
+
+    .top-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      gap: 10px;
+    }
+
+    .state {
+      padding: 7px 12px;
+      border-radius: 999px;
+      color: white;
+      font-weight: bold;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .active {
+      background: #18a558;
+    }
+
+    .inactive {
+      background: #8794a0;
     }
 
     .row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 9px 0;
-      border-bottom: 1px solid #eef2f6;
+      border-bottom: 1px solid #edf1f5;
+      padding: 10px 0;
       gap: 10px;
     }
 
@@ -252,14 +382,14 @@
     }
 
     .label {
+      color: #30434f;
       font-weight: 600;
-      color: #263641;
     }
 
     .value {
+      font-weight: bold;
       text-align: right;
-      font-weight: 600;
-      color: #18242d;
+      color: #14212b;
     }
 
     .badge {
@@ -269,7 +399,7 @@
       font-size: 12px;
       font-weight: bold;
       display: inline-block;
-      min-width: 45px;
+      min-width: 46px;
       text-align: center;
     }
 
@@ -282,107 +412,146 @@
     }
 
     .status {
-      padding: 10px 12px;
-      border-radius: 12px;
-      color: white;
-      font-weight: bold;
+      margin-top: 15px;
+      border-radius: 14px;
+      padding: 12px;
       text-align: center;
-      margin-top: 14px;
-      letter-spacing: 0.3px;
-    }
-
-    .danger {
-      background: #d64545;
+      font-weight: bold;
+      color: white;
+      letter-spacing: 0.2px;
     }
 
     .normal {
       background: #18a558;
     }
 
+    .danger {
+      background: #d64545;
+    }
+
     .footer {
       text-align: center;
       color: #60717c;
       font-size: 12px;
-      padding: 8px 0 18px;
+      padding: 8px 0 20px;
     }
 
     @media (min-width: 850px) {
-      .grid {
+      .room-grid {
         grid-template-columns: 1fr 1fr;
       }
     }
 
-    @media (max-width: 500px) {
-      .summary-grid {
+    @media (max-width: 650px) {
+      .overview-grid {
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .hero h1 {
+        font-size: 24px;
+      }
+    }
+
+    @media (max-width: 430px) {
+      .overview-grid {
         grid-template-columns: 1fr;
       }
 
-      .header h1 {
-        font-size: 22px;
+      .container {
+        padding: 12px;
+      }
+
+      .card {
+        padding: 16px;
       }
     }
   </style>
 </head>
 
 <body>
-  <div class="header">
-    <h1>P-Flow Live Dashboard</h1>
-    <p>Smart Resource Management System</p>
-  </div>
-
-  <div class="container">
-    <div id="main-alert" class="alert normal-alert">
-      <span id="main-alert-text">System operating normally. No waste detected.</span>
+  <div class="app">
+    <div class="hero">
+      <h1>P-Flow Live Dashboard</h1>
+      <p>Real-time monitoring of electricity and water usage</p>
+      <div class="live-pill"><span class="dot"></span> LIVE IOT DATA</div>
     </div>
 
-    <div class="card">
-      <h2>Building Overview</h2>
-      <div class="summary-grid">
-        <div class="summary-box">
-          <div>Total Power</div>
-          <div class="number" id="total-power">-</div>
-          <div class="unit">W</div>
-        </div>
-        <div class="summary-box">
-          <div>Total Energy</div>
-          <div class="number" id="total-energy">-</div>
-          <div class="unit">Wh</div>
-        </div>
-        <div class="summary-box">
-          <div>Total Water</div>
-          <div class="number" id="total-water">-</div>
-          <div class="unit">L</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="grid">
-      <div class="card">
-        <h2>Meeting Room</h2>
-        <div class="row"><div class="label">Occupied</div><div class="value" id="meeting-occupied">-</div></div>
-        <div class="row"><div class="label">Temperature</div><div class="value"><span id="meeting-temp">-</span> °C</div></div>
-        <div class="row"><div class="label">Current</div><div class="value"><span id="meeting-current">-</span> A</div></div>
-        <div class="row"><div class="label">Power</div><div class="value"><span id="meeting-power">-</span> W</div></div>
-        <div class="row"><div class="label">Energy</div><div class="value"><span id="meeting-energy">-</span> Wh</div></div>
-        <div class="row"><div class="label">Light</div><div class="value"><span id="meeting-light" class="badge off">OFF</span></div></div>
-        <div class="row"><div class="label">Fan</div><div class="value"><span id="meeting-fan" class="badge off">OFF</span></div></div>
-        <div id="meeting-waste" class="status normal">NORMAL</div>
+    <div class="container">
+      <div id="main-alert" class="main-alert healthy">
+        <h2 id="main-alert-title">System Normal</h2>
+        <p id="main-alert-message">No active resource waste is detected. Monitoring is running normally.</p>
       </div>
 
       <div class="card">
-        <h2>Bathroom</h2>
-        <div class="row"><div class="label">Power</div><div class="value"><span id="bathroom-power">-</span> W</div></div>
-        <div class="row"><div class="label">Energy</div><div class="value"><span id="bathroom-energy">-</span> Wh</div></div>
-        <div class="row"><div class="label">Flow Rate</div><div class="value"><span id="bathroom-flow">-</span> L/min</div></div>
-        <div class="row"><div class="label">Total Water Used</div><div class="value"><span id="bathroom-water-used">-</span> L</div></div>
-        <div class="row"><div class="label">Total Wasted Water</div><div class="value"><span id="bathroom-water-waste">-</span> L</div></div>
-        <div class="row"><div class="label">Light</div><div class="value"><span id="bathroom-light" class="badge off">OFF</span></div></div>
-        <div class="row"><div class="label">Pump</div><div class="value"><span id="bathroom-pump" class="badge off">OFF</span></div></div>
-        <div id="bathroom-waste" class="status normal">NORMAL</div>
-      </div>
-    </div>
+        <h2>Building Overview</h2>
+        <div class="overview-grid">
+          <div class="summary-box">
+            <div class="summary-label">Power</div>
+            <div class="summary-number" id="total-power">-</div>
+            <div class="summary-unit">W</div>
+          </div>
 
-    <div class="footer" id="last-updated">Last updated: waiting for data...</div>
+          <div class="summary-box">
+            <div class="summary-label">Energy</div>
+            <div class="summary-number" id="total-energy">-</div>
+            <div class="summary-unit">Wh</div>
+          </div>
+
+          <div class="summary-box">
+            <div class="summary-label">Water</div>
+            <div class="summary-number" id="total-water">-</div>
+            <div class="summary-unit">L</div>
+          </div>
+
+          <div id="efficiency-box" class="summary-box efficiency-good">
+            <div class="summary-label">Efficiency</div>
+            <div class="summary-number" id="efficiency-score">100%</div>
+            <div class="summary-unit">system score</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="room-grid">
+        <div class="card">
+          <div class="top-line">
+            <h2>Meeting Room</h2>
+            <span id="meeting-occupancy-state" class="state inactive">Empty</span>
+          </div>
+
+          <div class="row"><span class="label">Occupied</span><span class="value" id="meeting-occupied">-</span></div>
+          <div class="row"><span class="label">Temperature</span><span class="value"><span id="meeting-temp">-</span> °C</span></div>
+          <div class="row"><span class="label">Current</span><span class="value"><span id="meeting-current">-</span> A</span></div>
+          <div class="row"><span class="label">Power</span><span class="value"><span id="meeting-power">-</span> W</span></div>
+          <div class="row"><span class="label">Energy</span><span class="value"><span id="meeting-energy">-</span> Wh</span></div>
+          <div class="row"><span class="label">Wasted Power</span><span class="value"><span id="meeting-wasted-power">-</span> W</span></div>
+          <div class="row"><span class="label">Light</span><span class="value"><span id="meeting-light" class="badge off">OFF</span></span></div>
+          <div class="row"><span class="label">Fan</span><span class="value"><span id="meeting-fan" class="badge off">OFF</span></span></div>
+
+          <div id="meeting-waste-card" class="status normal">No energy waste detected</div>
+        </div>
+
+        <div class="card">
+          <div class="top-line">
+            <h2>Bathroom</h2>
+            <span id="bathroom-water-state" class="state inactive">No Flow</span>
+          </div>
+
+          <div class="row"><span class="label">Power</span><span class="value"><span id="bathroom-power">-</span> W</span></div>
+          <div class="row"><span class="label">Energy</span><span class="value"><span id="bathroom-energy">-</span> Wh</span></div>
+          <div class="row"><span class="label">Current</span><span class="value"><span id="bathroom-current">-</span> A</span></div>
+          <div class="row"><span class="label">Flow Rate</span><span class="value"><span id="bathroom-flow">-</span> L/min</span></div>
+          <div class="row"><span class="label">Total Water Used</span><span class="value"><span id="bathroom-water-used">-</span> L</span></div>
+          <div class="row"><span class="label">Wasted Water</span><span class="value"><span id="bathroom-water-waste">-</span> L</span></div>
+          <div class="row"><span class="label">Instant Waste</span><span class="value"><span id="bathroom-instant-waste">-</span> L</span></div>
+          <div class="row"><span class="label">Light</span><span class="value"><span id="bathroom-light" class="badge off">OFF</span></span></div>
+          <div class="row"><span class="label">Pump</span><span class="value"><span id="bathroom-pump" class="badge off">OFF</span></span></div>
+
+          <div id="bathroom-waste-card" class="status normal">No water waste detected</div>
+        </div>
+      </div>
+
+      <div class="footer" id="last-updated">Last updated: waiting for data...</div>
+    </div>
   </div>
 </body>
 </html>
